@@ -1,0 +1,28 @@
+# Environment & secrets
+.env
+backend/.env
+frontend/.env.local
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# SQLite database
+*.db
+*.db-wal
+*.db-shm
+backend/data/
+
+# Node / Vite
+node_modules/
+frontend/dist/
+.vite/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
