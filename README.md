@@ -179,7 +179,12 @@ backend/
     state_machine.py            Invoice transitions and reviewer actions
     db.py / seeder.py           SQLite schema, activity log, CSV/playbook loading
     clock.py / models.py        Date helpers and typed request/result models
-  test_*.py                     Offline smoke tests and live Groq evaluation
+tests/
+  unit/                          State-cycle component smoke test
+  integration/                   Scheduler and built-in mailbox tests
+  e2e/                           Live sample-reply Groq evaluation
+  README.md                      Test groups and conventions
+test.py                          Cross-platform standard-library test runner
 frontend/
   src/App.jsx                   AR workspace and invoice details
   src/MailApp.jsx               Built-in Admin/customer mailbox
@@ -208,24 +213,37 @@ frontend/
 
 ## Testing
 
-The deterministic offline checks use temporary SQLite databases and do not call Groq, SMTP, or IMAP:
+Run the complete offline Python suite from the repository root:
 
 ```powershell
-cd backend
-.\.venv\Scripts\python.exe test_agent_tick.py
-.\.venv\Scripts\python.exe test_builtin_mail.py
-.\.venv\Scripts\python.exe test_phase6_smoke.py
-cd ..\frontend
+python test.py
+```
+
+The runner uses the `backend/.venv` created by setup when available, checks Python dependencies, clears email credentials for offline runs, and skips the network-dependent Groq evaluation by default. It supports `--unit`, `--integration`, `--e2e`, `--fast`, `-k <pattern>`, `-v`, and `--coverage`. Group options can be combined. `--coverage` uses Python's standard-library `trace` module and writes reports to `coverage/`.
+
+Examples:
+
+```powershell
+python test.py --unit
+python test.py --integration
+python test.py --e2e
+# PowerShell: set the environment variable before opting in to Groq API usage.
+$env:GROQ_API_KEY = "your_groq_api_key_here"
+python test.py --e2e --network
+python test.py -k local_state -v
+python test.py --coverage
+```
+
+`--e2e` skips the live 41-sample Groq evaluation unless `--network` is explicitly supplied. The live evaluation requires `GROQ_API_KEY` in the process environment (the runner does not load keys from `backend/.env` for network tests), uses external API quota, and never sends SMTP/IMAP mail. The offline tests cover tick ordering, local mailbox/profile behavior with the classifier mocked, and a state-machine cycle including manual changes.
+
+The frontend has no test runner; verify its production build separately:
+
+```powershell
+cd frontend
 npm run build
 ```
 
-On macOS/Linux, after `cd backend`, use `.venv/bin/python` for the three Python commands. `test_sample_replies.py` is a separate **live Groq evaluation**: it sends 41 sample replies to the configured model and checks expected intent/invoice matching. Run it from `backend/` with a valid `GROQ_API_KEY` only when API usage is acceptable:
-
-```powershell
-.\.venv\Scripts\python.exe test_sample_replies.py
-```
-
-The offline tests cover tick ordering, local mailbox/profile behavior with the classifier mocked, and a state-machine cycle including manual changes. There are no frontend unit tests or live SMTP/IMAP integration tests. A successful frontend build does not verify external email-provider behavior or Groq classification quality.
+There are no live SMTP/IMAP integration tests. A successful frontend build does not verify external email-provider behavior or Groq classification quality.
 
 ## Limitations and future work
 

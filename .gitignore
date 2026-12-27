@@ -20,6 +20,7 @@ backend/data/
 node_modules/
 frontend/dist/
 .vite/
+coverage/
 
 # OS / Editor
 .DS_Store

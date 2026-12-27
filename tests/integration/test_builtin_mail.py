@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -135,6 +136,11 @@ def main() -> int:
 
     print("Built-in mailbox local flow: PASS")
     return 0
+
+
+class BuiltinMailboxTests(unittest.TestCase):
+    def test_local_mail_flow(self) -> None:
+        self.assertEqual(main(), 0)
 
 
 if __name__ == "__main__":

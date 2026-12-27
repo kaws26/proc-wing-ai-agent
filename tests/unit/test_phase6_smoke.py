@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -136,6 +137,11 @@ def main() -> int:
 
     print("Phase 6 local state cycle: PASS")
     return 0
+
+
+class Phase6SmokeTests(unittest.TestCase):
+    def test_local_state_cycle(self) -> None:
+        self.assertEqual(main(), 0)
 
 
 if __name__ == "__main__":

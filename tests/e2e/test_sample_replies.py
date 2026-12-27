@@ -1,17 +1,24 @@
 """Live evaluation script for Phase 3: runs all 41 sample_replies.md cases
-through the REAL Groq API and process_inbound_reply executor on a temp DB."""
+through the Groq API and process_inbound_reply executor on a temp DB.
+
+This network-dependent evaluation is skipped by the default test runner. Opt in
+with `python test.py --e2e --network` when external API usage is acceptable.
+"""
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import time
 from datetime import date
 from pathlib import Path
+import unittest
 
 from groq import RateLimitError
 
-BACKEND_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+BACKEND_DIR = PROJECT_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
@@ -208,6 +215,15 @@ def main() -> int:
             print("  -", m)
         return 1
     return 0
+
+
+class LiveSampleReplyEvaluationTests(unittest.TestCase):
+    def test_all_41_sample_replies(self) -> None:
+        if os.environ.get("PROC_WING_TEST_FAST") == "1":
+            self.skipTest("Live Groq evaluation is excluded by --fast.")
+        if os.environ.get("PROC_WING_TEST_LIVE_GROQ") != "1":
+            self.skipTest("Live Groq evaluation is opt-in; use --e2e --network.")
+        self.assertEqual(main(), 0)
 
 
 if __name__ == "__main__":
