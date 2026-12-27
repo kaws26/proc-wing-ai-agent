@@ -55,9 +55,16 @@ def run_tick(
     errors: list[str] = []
 
     try:
+        with db_session(db_path) as conn:
+            runtime = get_runtime_config(conn)
+
         # Process replies before selecting due emails so a promise or payment reply
         # received in this cycle can stop the playbook from sending another step.
-        if poll_imap and cfg.is_imap_configured:
+        if (
+            poll_imap
+            and runtime["email_mode"] == "real"
+            and cfg.is_imap_configured
+        ):
             try:
                 with db_session(db_path) as conn:
                     unread = fetch_unread_imap_replies(conn, cfg=cfg)
@@ -94,7 +101,6 @@ def run_tick(
                 errors.append(f"IMAP poll failed: {exc}")
 
         with db_session(db_path) as conn:
-            runtime = get_runtime_config(conn)
             due_ids = [
                 r["id"]
                 for r in conn.execute(
@@ -240,43 +246,6 @@ def run_tick(
                         reason=str(exc),
                         created_at=now_iso,
                     )
-
-        # 4. Poll IMAP for unread replies (only marks \Seen after successful processing)
-        if poll_imap and runtime["email_mode"] == "real" and cfg.is_imap_configured:
-            try:
-                with db_session(db_path) as conn:
-                    unread = fetch_unread_imap_replies(conn, cfg=cfg)
-                seen_uids: list[bytes] = []
-                for inbound in unread:
-                    try:
-                        with db_session(db_path) as conn:
-                            res = process_inbound_reply(
-                                conn, inbound, cfg=cfg, today=ref_today, now=ts
-                            )
-                        if inbound.imap_uid is not None:
-                            seen_uids.append(inbound.imap_uid)
-                        if not res.skipped_duplicate:
-                            replies_processed += 1
-                    except Exception as exc:
-                        # Leave message UNSEEN so transient Groq/429 errors retry next tick
-                        errors.append(
-                            f"Reply processing failed for {inbound.message_id}: {exc}"
-                        )
-                        with db_session(db_path) as conn:
-                            log_activity(
-                                conn,
-                                invoice_id=None,
-                                invoice_no=None,
-                                actor="system",
-                                event_type="error",
-                                summary=f"Failed to process reply from {inbound.from_email}.",
-                                reason=f"{exc} (left unread in IMAP for retry)",
-                                created_at=now_iso,
-                            )
-                if seen_uids:
-                    mark_imap_messages_seen(seen_uids, cfg=cfg)
-            except Exception as exc:
-                errors.append(f"IMAP poll failed: {exc}")
 
         return {
             "skipped": False,

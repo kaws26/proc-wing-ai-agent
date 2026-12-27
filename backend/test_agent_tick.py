@@ -24,6 +24,7 @@ class RunTickTests(unittest.TestCase):
 
             with db_session(db_path) as conn:
                 set_setting(conn, "send_real_emails", False)
+                set_setting(conn, "email_mode", "real")
                 conn.execute(
                     """
                     INSERT INTO invoices (
