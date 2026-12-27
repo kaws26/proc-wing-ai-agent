@@ -56,6 +56,18 @@ CREATE TABLE IF NOT EXISTS emails (
 CREATE INDEX IF NOT EXISTS idx_emails_invoice_id ON emails(invoice_id);
 CREATE INDEX IF NOT EXISTS idx_emails_message_id ON emails(message_id);
 
+CREATE TABLE IF NOT EXISTS mailbox_state (
+    email_id INTEGER PRIMARY KEY REFERENCES emails(id) ON DELETE CASCADE,
+    is_read INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS mailbox_profile_state (
+    profile_key TEXT NOT NULL,
+    email_id INTEGER NOT NULL REFERENCES emails(id) ON DELETE CASCADE,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_key, email_id)
+);
+
 CREATE TABLE IF NOT EXISTS activities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
@@ -148,6 +160,10 @@ def get_runtime_config(conn: sqlite3.Connection) -> dict[str, Any]:
             return fallback
         return raw[key].strip().lower() in {"1", "true", "yes", "on"}
 
+    email_mode = raw.get("email_mode")
+    if email_mode not in {"real", "dummy"}:
+        email_mode = "real" if _as_bool("send_real_emails", settings.send_real_emails) else "dummy"
+
     return {
         "seconds_per_day": max(1, _as_int("seconds_per_day", settings.seconds_per_day)),
         "silence_grace_days": max(
@@ -157,7 +173,8 @@ def get_runtime_config(conn: sqlite3.Connection) -> dict[str, Any]:
             1, _as_int("poll_interval_seconds", settings.poll_interval_seconds)
         ),
         "agent_running": _as_bool("agent_running", False),
-        "send_real_emails": _as_bool("send_real_emails", settings.send_real_emails),
+        "email_mode": email_mode,
+        "send_real_emails": email_mode == "real",
     }
 
 

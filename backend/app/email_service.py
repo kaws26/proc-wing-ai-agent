@@ -270,7 +270,11 @@ def send_playbook_email(
 ) -> OutboundResult:
     """Render, optionally send via SMTP, and persist an outbound playbook email."""
     should_send_real = cfg.send_real_emails if send_real is None else send_real
-    recipient = resolve_recipient_email(invoice["contact_email"], invoice["invoice_no"], cfg)
+    recipient = (
+        resolve_recipient_email(invoice["contact_email"], invoice["invoice_no"], cfg)
+        if should_send_real
+        else invoice["contact_email"].strip()
+    )
     subject, body = render_playbook_email(invoice, step)
     html_body = render_playbook_html(invoice, step, body)
 

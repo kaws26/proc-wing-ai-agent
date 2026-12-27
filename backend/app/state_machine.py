@@ -6,8 +6,10 @@ from datetime import date, datetime
 from .clock import add_playbook_days, format_inr, to_iso, utc_now
 from .db import log_activity
 from .models import (
+    ATTENTION_REASON_MAP,
     ClassificationResult,
     HumanAction,
+    InvoiceStatus,
     PlaybookStep,
     TERMINAL_STATUSES,
 )
@@ -18,6 +20,60 @@ ALLOWED_HUMAN_ACTIONS: dict[str, set[str]] = {
     "promise_expired": {"resume_chasing", "close"},
     "no_reply": {"resume_chasing", "close"},
 }
+
+
+def set_manual_status(
+    conn: sqlite3.Connection,
+    invoice: sqlite3.Row,
+    status: InvoiceStatus,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Set an invoice status manually and record the change in its activity history."""
+    previous_status = invoice["status"]
+    if previous_status == status:
+        return
+
+    ts = now or utc_now()
+    now_iso = to_iso(ts)
+    if status == "chasing":
+        conn.execute(
+            """
+            UPDATE invoices
+            SET status = ?,
+                current_step = 0,
+                chasing_started_at = ?,
+                next_send_at = ?,
+                attention_reason = NULL,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (status, now_iso, now_iso, now_iso, invoice["id"]),
+        )
+    else:
+        conn.execute(
+            """
+            UPDATE invoices
+            SET status = ?,
+                next_send_at = NULL,
+                attention_reason = ?,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (status, ATTENTION_REASON_MAP.get(status), now_iso, invoice["id"]),
+        )
+
+    log_activity(
+        conn,
+        invoice_id=invoice["id"],
+        invoice_no=invoice["invoice_no"],
+        actor="human",
+        event_type="status_changed",
+        summary=f"Manually changed {invoice['invoice_no']} from {previous_status} to {status}.",
+        reason="Status changed manually from the invoice page.",
+        details={"from": previous_status, "to": status, "manual": True},
+        created_at=now_iso,
+    )
 
 
 def start_chasing(

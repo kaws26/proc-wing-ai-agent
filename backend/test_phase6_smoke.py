@@ -15,6 +15,7 @@ from app.state_machine import (
     apply_human_action,
     mark_silence,
     record_step_sent,
+    set_manual_status,
     start_chasing,
 )
 
@@ -97,6 +98,41 @@ def main() -> int:
             closed = get_invoice_by_no(conn, "INV-101")
             assert closed is not None
             assert closed["status"] == "closed"
+
+            set_manual_status(
+                conn,
+                closed,
+                "chasing",
+                now=ts + timedelta(seconds=102),
+            )
+            chasing = get_invoice_by_no(conn, "INV-101")
+            assert chasing is not None
+            assert chasing["status"] == "chasing"
+            assert chasing["current_step"] == 0
+            assert chasing["next_send_at"] is not None
+
+            set_manual_status(
+                conn,
+                chasing,
+                "disputed",
+                now=ts + timedelta(seconds=103),
+            )
+            disputed = get_invoice_by_no(conn, "INV-101")
+            assert disputed is not None
+            assert disputed["status"] == "disputed"
+            assert disputed["next_send_at"] is None
+            assert disputed["attention_reason"] == "dispute"
+            status_activity = conn.execute(
+                """
+                SELECT actor, event_type, details_json FROM activities
+                WHERE invoice_id = ? AND event_type = 'status_changed'
+                ORDER BY id DESC LIMIT 1
+                """,
+                (disputed["id"],),
+            ).fetchone()
+            assert status_activity is not None
+            assert status_activity["actor"] == "human"
+            assert '"manual": true' in status_activity["details_json"]
 
     print("Phase 6 local state cycle: PASS")
     return 0

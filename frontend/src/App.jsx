@@ -7,6 +7,7 @@ import {
   Clock3,
   FileText,
   ListTodo,
+  Mail,
   Menu,
   MessageSquareText,
   Pause,
@@ -23,6 +24,18 @@ const ATTENTION_LABELS = {
   promise_expired: "Promise date passed",
   no_reply: "No reply",
 };
+
+const INVOICE_STATUSES = [
+  "pending",
+  "chasing",
+  "promised",
+  "waiting_confirmation",
+  "disputed",
+  "promise_expired",
+  "no_reply",
+  "paid",
+  "closed",
+];
 
 async function api(path, options) {
   const response = await fetch(path, {
@@ -222,80 +235,152 @@ function TestReplyModal({ open, onClose, onSubmit }) {
   );
 }
 
-function InvoiceDrawer({ detail, onClose, onUpdate }) {
+function InvoicePage({ detail, onUpdate, busy }) {
   const [email, setEmail] = useState(detail?.invoice.contact_email || "");
   const [promisedDate, setPromisedDate] = useState(detail?.invoice.promised_date || "");
 
   useEffect(() => {
     setEmail(detail?.invoice.contact_email || "");
     setPromisedDate(detail?.invoice.promised_date || "");
-  }, [detail]);
+  }, [detail?.invoice.invoice_no, detail?.invoice.contact_email, detail?.invoice.promised_date]);
 
   if (!detail) return null;
   const { invoice, emails, activities } = detail;
   return (
-    <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <aside className="drawer">
-        <div className="drawer-header">
-          <div>
+    <section className="invoice-detail">
+      <header className="invoice-detail-hero surface-panel">
+        <div>
+          <p className="workspace-eyebrow">INVOICE PROFILE</p>
+          <div className="invoice-detail-ident">
             <span className="invoice-no">{invoice.invoice_no}</span>
-            <h2>{invoice.customer}</h2>
+            <StatusBadge status={invoice.status} />
           </div>
-          <button className="icon-button" onClick={onClose}>×</button>
+          <h2>{invoice.customer}</h2>
+          <p>{invoice.contact_name} <span>·</span> {invoice.contact_email}</p>
         </div>
-        <div className="drawer-grid">
-          <div><span>Amount</span><strong>{formatInr(invoice.amount_inr)}</strong></div>
-          <div><span>Status</span><StatusBadge status={invoice.status} /></div>
-          <div><span>Due date</span><strong>{invoice.due_date}</strong></div>
-          <div><span>Next send</span><strong>{formatTime(invoice.next_send_at)}</strong></div>
-        </div>
-        <label className="email-edit">
-          Test email
-          <div>
-            <input value={email} onChange={(event) => setEmail(event.target.value)} />
-            <button className="primary" onClick={() => onUpdate(invoice.invoice_no, { contact_email: email })}>Save</button>
-          </div>
+        <label className="status-control">
+          Invoice status
+          <select
+            value={invoice.status}
+            disabled={busy}
+            onChange={(event) => onUpdate(invoice.invoice_no, { status: event.target.value })}
+          >
+            {INVOICE_STATUSES.map((status) => (
+              <option key={status} value={status}>{status.replaceAll("_", " ")}</option>
+            ))}
+          </select>
+          <small>Manual changes are recorded in the activity history.</small>
         </label>
-        {["promised", "promise_expired"].includes(invoice.status) && (
-          <label className="email-edit promised-date-edit">
-            Promised payment date
-            <div>
-              <input
-                type="date"
-                value={promisedDate || ""}
-                onChange={(event) => setPromisedDate(event.target.value)}
-              />
-              <button
-                className="primary"
-                onClick={() => onUpdate(invoice.invoice_no, { promised_date: promisedDate })}
-              >
-                Save date
-              </button>
+      </header>
+
+      <div className="invoice-detail-layout">
+        <div className="invoice-detail-main">
+          <section className="surface-panel detail-section">
+            <div className="detail-section-heading">
+              <div><h2>Invoice details</h2><p>Billing, follow-up, and payment information.</p></div>
+              <strong className="detail-total">{formatInr(invoice.amount_inr)}</strong>
             </div>
-          </label>
-        )}
-        <section className="drawer-section">
-          <h3>Email thread</h3>
-          {emails.length === 0 ? <p className="muted">No emails yet.</p> : emails.map((item) => (
-            <article className={`email-item ${item.direction}`} key={item.id}>
-              <div><strong>{item.direction === "outbound" ? "Agent" : "Customer"}</strong><span>{formatTime(item.created_at)}</span></div>
-              <b>{item.subject}</b>
-              <pre>{item.body}</pre>
-            </article>
-          ))}
-        </section>
-        <section className="drawer-section">
-          <h3>Invoice activity</h3>
-          {activities.map((item) => (
-            <article className="mini-activity" key={item.id}>
-              <div><StatusBadge status={item.actor} /><span>{formatTime(item.created_at)}</span></div>
-              <strong>{item.summary}</strong>
-              <p>{item.reason}</p>
-            </article>
-          ))}
-        </section>
-      </aside>
-    </div>
+            <dl className="detail-fields">
+              <div><dt>Invoice date</dt><dd>{invoice.invoice_date || "-"}</dd></div>
+              <div><dt>Due date</dt><dd>{invoice.due_date || "-"}</dd></div>
+              <div><dt>Contact person</dt><dd>{invoice.contact_name || "-"}</dd></div>
+              <div><dt>Contact email</dt><dd>{invoice.contact_email || "-"}</dd></div>
+              <div><dt>Follow-up step</dt><dd>{invoice.status === "chasing" ? `${invoice.current_step}/3` : "-"}</dd></div>
+              <div><dt>Chasing started</dt><dd>{formatTime(invoice.chasing_started_at)}</dd></div>
+              <div><dt>Last email sent</dt><dd>{formatTime(invoice.last_sent_at)}</dd></div>
+              <div><dt>Next follow-up</dt><dd>{formatTime(invoice.next_send_at)}</dd></div>
+              <div><dt>Promised date</dt><dd>{invoice.promised_date || "-"}</dd></div>
+              <div><dt>Promised amount</dt><dd>{invoice.promised_amount != null ? formatInr(invoice.promised_amount) : "-"}</dd></div>
+              <div><dt>Payment reference</dt><dd>{invoice.payment_reference || "-"}</dd></div>
+              <div><dt>Last updated</dt><dd>{formatTime(invoice.updated_at)}</dd></div>
+              {invoice.attention_reason && <div><dt>Attention reason</dt><dd>{invoice.attention_reason.replaceAll("_", " ")}</dd></div>}
+              {invoice.dispute_reason && <div><dt>Dispute details</dt><dd>{invoice.dispute_reason}</dd></div>}
+              {invoice.resolution_note && <div><dt>Resolution note</dt><dd>{invoice.resolution_note}</dd></div>}
+            </dl>
+            {invoice.last_reply_summary && (
+              <div className="invoice-reply-summary">
+                <strong>Latest reply summary</strong>
+                <p>{invoice.last_reply_summary}</p>
+                {invoice.last_reply_raw && <details><summary>View original reply</summary><pre>{invoice.last_reply_raw}</pre></details>}
+              </div>
+            )}
+          </section>
+
+          <section className="surface-panel detail-section">
+            <div className="detail-section-heading">
+              <div><h2>Email thread</h2><p>{emails.length} message{emails.length === 1 ? "" : "s"} linked to this invoice.</p></div>
+            </div>
+            {emails.length === 0 ? <p className="muted detail-empty">No emails yet.</p> : (
+              <div className="invoice-email-thread">
+                {emails.map((item) => (
+                  <article className={`email-item ${item.direction}`} key={item.id}>
+                    <div className="email-item-meta">
+                      <strong>{item.direction === "outbound" ? "Sent by ProcWing" : "Customer reply"}</strong>
+                      <time>{formatTime(item.created_at)}</time>
+                    </div>
+                    <b>{item.subject}</b>
+                    <p className="email-addresses">From {item.from_email} · To {item.to_email}</p>
+                    <pre>{item.body}</pre>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="surface-panel detail-section">
+            <div className="detail-section-heading">
+              <div><h2>Activity history</h2><p>Status changes, agent actions, and invoice updates.</p></div>
+            </div>
+            {activities.length === 0 ? <p className="muted detail-empty">No activity recorded yet.</p> : (
+              <div className="invoice-activity">
+                {activities.map((item) => (
+                  <article className="mini-activity" key={item.id}>
+                    <div><StatusBadge status={item.actor} /><span>{formatTime(item.created_at)}</span></div>
+                    <strong>{item.summary}</strong>
+                    <p>{item.reason}</p>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <aside className="invoice-detail-sidebar">
+          <section className="surface-panel detail-section">
+            <div className="detail-section-heading"><div><h2>Contact details</h2><p>Update the invoice recipient.</p></div></div>
+            <label className="email-edit">
+              Email address
+              <div>
+                <input value={email} onChange={(event) => setEmail(event.target.value)} />
+                <button className="primary" disabled={busy} onClick={() => onUpdate(invoice.invoice_no, { contact_email: email })}>Save</button>
+              </div>
+            </label>
+          </section>
+          {["promised", "promise_expired"].includes(invoice.status) && (
+            <section className="surface-panel detail-section">
+              <div className="detail-section-heading"><div><h2>Payment promise</h2><p>Keep the expected payment date current.</p></div></div>
+              <label className="email-edit">
+                Promised payment date
+                <div>
+                  <input
+                    type="date"
+                    value={promisedDate || ""}
+                    onChange={(event) => setPromisedDate(event.target.value)}
+                  />
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => onUpdate(invoice.invoice_no, { promised_date: promisedDate })}
+                  >
+                    Save
+                  </button>
+                </div>
+              </label>
+            </section>
+          )}
+        </aside>
+      </div>
+    </section>
   );
 }
 
@@ -312,7 +397,7 @@ export default function App() {
   const [selectedInvoices, setSelectedInvoices] = useState([]);
   const [queueFilter, setQueueFilter] = useState("all");
   const [replyModal, setReplyModal] = useState(false);
-  const [drawer, setDrawer] = useState(null);
+  const [invoicePage, setInvoicePage] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
@@ -344,17 +429,17 @@ export default function App() {
   }, [refresh]);
 
   useEffect(() => {
-    const invoiceNo = drawer?.invoice?.invoice_no;
+    const invoiceNo = invoicePage?.invoice?.invoice_no;
     if (!invoiceNo) return undefined;
     const timer = window.setInterval(async () => {
       try {
-        setDrawer(await api(`/api/invoices/${encodeURIComponent(invoiceNo)}`));
+        setInvoicePage(await api(`/api/invoices/${encodeURIComponent(invoiceNo)}`));
       } catch (err) {
         setError(err.message);
       }
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [drawer?.invoice?.invoice_no]);
+  }, [invoicePage?.invoice?.invoice_no]);
 
   const attention = useMemo(
     () => invoices.filter((invoice) => invoice.needs_attention),
@@ -389,8 +474,11 @@ export default function App() {
   };
 
   const updateSettings = async (patch) => {
-    if ((patch.agent_running === true || (patch.send_real_emails === true && settings?.agent_running)) && !ensureSafeSending()) {
-      return;
+    if (
+      (patch.agent_running === true && settings?.email_mode === "real") ||
+      (patch.email_mode === "real" && settings?.agent_running)
+    ) {
+      if (!ensureSafeSending()) return;
     }
     try {
       const next = await api("/api/settings", { method: "PATCH", body: JSON.stringify(patch) });
@@ -404,7 +492,7 @@ export default function App() {
   };
 
   const ensureSafeSending = () => {
-    if (!settings?.send_real_emails) return true;
+    if (settings?.email_mode !== "real") return true;
     if (!health?.smtp_configured) {
       setError("Real sending is enabled, but SMTP is not configured. Configure SMTP in backend/.env or turn off real sending in Follow-up settings.");
       setActiveTab("settings");
@@ -459,7 +547,7 @@ export default function App() {
     try {
       await api("/api/demo/reset", { method: "POST" });
       setSelectedInvoices([]);
-      setDrawer(null);
+      setInvoicePage(null);
       setNotice("Demo data reset.");
       setError("");
       await refresh();
@@ -470,23 +558,26 @@ export default function App() {
     }
   };
 
-  const openDrawer = async (invoiceNo) => {
+  const openInvoice = async (invoiceNo) => {
     try {
-      setDrawer(await api(`/api/invoices/${encodeURIComponent(invoiceNo)}`));
+      setInvoicePage(await api(`/api/invoices/${encodeURIComponent(invoiceNo)}`));
     } catch (err) {
       setError(err.message);
     }
   };
 
   const updateInvoice = async (invoiceNo, patch) => {
+    setBusy(invoiceNo);
     try {
       await api(`/api/invoices/${encodeURIComponent(invoiceNo)}`, { method: "PATCH", body: JSON.stringify(patch) });
-      setDrawer(await api(`/api/invoices/${encodeURIComponent(invoiceNo)}`));
+      setInvoicePage(await api(`/api/invoices/${encodeURIComponent(invoiceNo)}`));
       setError("");
       setNotice(`Updated ${invoiceNo}.`);
       await refresh();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy("");
     }
   };
 
@@ -514,6 +605,9 @@ export default function App() {
     activity: ["Activity", "A complete, filterable history of agent and human actions."],
     settings: ["Follow-up settings", "Control the agent schedule, email delivery, and demo timing."],
   }[activeTab];
+  const currentPageMeta = invoicePage
+    ? [invoicePage.invoice.invoice_no, `Invoice details for ${invoicePage.invoice.customer}.`]
+    : pageMeta;
 
   const navigation = [
     { id: "attention", label: "My queue", icon: ListTodo, badge: attention.length },
@@ -523,6 +617,7 @@ export default function App() {
 
   const navigate = (view) => {
     setActiveTab(view);
+    setInvoicePage(null);
     setMobileNavOpen(false);
   };
 
@@ -551,6 +646,9 @@ export default function App() {
               {badge > 0 && <span className="nav-count">{badge}</span>}
             </button>
           ))}
+          <a className="nav-item" href="/mail">
+            <Mail size={17} strokeWidth={1.8} /><span>Built-in mail</span>
+          </a>
           <p className="nav-section-label manage-label">MANAGE AGENT</p>
           <button className={`nav-item ${activeTab === "settings" ? "active" : ""}`} onClick={() => navigate("settings")}>
             <Settings2 size={17} strokeWidth={1.8} /><span>Follow-up settings</span>
@@ -602,17 +700,21 @@ export default function App() {
           <div className="page-heading">
             <div>
               <p className="workspace-eyebrow">MEERA’S WORKSPACE</p>
-              <h1>{pageMeta[0]}</h1>
-              <p className="page-description">{pageMeta[1]}</p>
+              <h1>{currentPageMeta[0]}</h1>
+              <p className="page-description">{currentPageMeta[1]}</p>
             </div>
-            {activeTab === "attention" && (
+            {invoicePage ? (
+              <button className="button secondary-button" onClick={() => setInvoicePage(null)}>Back to workspace</button>
+            ) : activeTab === "attention" && (
               <button className="button primary-button" onClick={() => startChasing()} disabled={busy === "all"}>
                 <Send size={14} />{busy === "all" ? "Starting…" : "Start chasing pending"}
               </button>
             )}
           </div>
 
-          {activeTab === "attention" && (
+          {invoicePage && <InvoicePage detail={invoicePage} onUpdate={updateInvoice} busy={busy === invoicePage.invoice.invoice_no} />}
+
+          {!invoicePage && activeTab === "attention" && (
             <>
               <section className="queue-metrics">
                 <article className="metric-card">
@@ -654,7 +756,7 @@ export default function App() {
             </>
           )}
 
-          {activeTab === "invoices" && (
+          {!invoicePage && activeTab === "invoices" && (
             <section className="surface-panel invoice-panel">
               <div className="invoice-toolbar">
                 <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search customer, email, or invoice…" aria-label="Search invoices" />
@@ -676,7 +778,7 @@ export default function App() {
                   <thead><tr><th className="select-column">Select</th><th>Customer</th><th>Contact</th><th>Invoice</th><th>Due date</th><th>Amount</th><th>Status</th><th>Step</th><th>Next / Promised</th></tr></thead>
                   <tbody>
                     {filteredInvoices.map((invoice) => (
-                      <tr key={invoice.id} onClick={() => openDrawer(invoice.invoice_no)}>
+                      <tr key={invoice.id} onClick={() => openInvoice(invoice.invoice_no)}>
                         <td className="select-column" onClick={(event) => event.stopPropagation()}>
                           {invoice.status === "pending" && <input
                             type="checkbox"
@@ -704,7 +806,7 @@ export default function App() {
             </section>
           )}
 
-          {activeTab === "activity" && (
+          {!invoicePage && activeTab === "activity" && (
             <section className="surface-panel activity-panel">
               <div className="activity-filters">
                 <div className="actor-pills">
@@ -725,7 +827,7 @@ export default function App() {
                       <div className="timeline-dot" />
                       <div className="timeline-meta">
                         <StatusBadge status={item.actor} />
-                        {item.invoice_no && <button className="invoice-link" onClick={() => openDrawer(item.invoice_no)}>{item.invoice_no}</button>}
+                        {item.invoice_no && <button className="invoice-link" onClick={() => openInvoice(item.invoice_no)}>{item.invoice_no}</button>}
                         <time>{formatTime(item.created_at)}</time>
                       </div>
                       <h3>{item.summary}</h3>
@@ -737,7 +839,7 @@ export default function App() {
             </section>
           )}
 
-          {activeTab === "settings" && (
+          {!invoicePage && activeTab === "settings" && (
             <div className="settings-layout">
               <section className="surface-panel settings-panel">
                 <div className="settings-section-title"><h2>Agent controls</h2><p>Configure how the follow-up agent runs.</p></div>
@@ -745,9 +847,16 @@ export default function App() {
                   <div><strong>Background scheduler</strong><p>Automatically send due reminders and check replies.</p></div>
                   <button className={`switch ${settings?.agent_running ? "on" : ""}`} role="switch" aria-checked={Boolean(settings?.agent_running)} onClick={() => updateSettings({ agent_running: !settings?.agent_running })}><span /></button>
                 </div>
+                <label className="setting-row setting-input">
+                  <span><strong>Email delivery mode</strong><p>Built-in mail keeps all agent email local. Real mode uses configured SMTP and IMAP.</p></span>
+                  <select value={settings?.email_mode || "dummy"} onChange={(event) => updateSettings({ email_mode: event.target.value })}>
+                    <option value="dummy">Built-in mail (local only)</option>
+                    <option value="real">Real email (SMTP / IMAP)</option>
+                  </select>
+                </label>
                 <div className="setting-row">
-                  <div><strong>Send real emails</strong><p>When off, reminders are recorded as dry runs and never sent.</p></div>
-                  <button className={`switch ${settings?.send_real_emails ? "on" : ""}`} role="switch" aria-checked={Boolean(settings?.send_real_emails)} onClick={() => updateSettings({ send_real_emails: !settings?.send_real_emails })}><span /></button>
+                  <div><strong>Built-in mailbox</strong><p>View messages, compose local emails, and simulate customer replies.</p></div>
+                  <a className="button secondary-button" href="/mail">Open mail</a>
                 </div>
                 <label className="setting-row setting-input">
                   <span><strong>Playbook speed</strong><p>How long one simulated day takes.</p></span>
@@ -779,8 +888,8 @@ export default function App() {
                     <span className={`integration-status ${ok ? "connected" : ""}`}>{ok ? "Connected" : "Not configured"}</span>
                   </div>
                 ))}
-                {settings?.send_real_emails && (!health?.smtp_configured || !health?.test_email_override_set) && (
-                  <div className="settings-warning"><AlertTriangle size={16} /><span>Real sending is enabled. Confirm SMTP and your test recipient override before starting a chase.</span></div>
+                {settings?.email_mode === "real" && (!health?.smtp_configured || !health?.test_email_override_set) && (
+                  <div className="settings-warning"><AlertTriangle size={16} /><span>Real email mode is enabled. Confirm SMTP and your test recipient override before starting a chase.</span></div>
                 )}
               </section>
             </div>
@@ -793,7 +902,6 @@ export default function App() {
         await refresh();
         return result;
       }} />
-      {drawer && <InvoiceDrawer detail={drawer} onClose={() => setDrawer(null)} onUpdate={updateInvoice} />}
     </div>
   );
 }
